@@ -1,15 +1,23 @@
 {
   "manifest_version": 3,
-  "name": "Airtel Magic Number Finder",
-  "version": "1.1.0",
-  "description": "Automatically shuffle, find, save, rank, and highlight memorable public Airtel SIM numbers.",
+  "name": "SIM Magic Number Finder — BD Operators",
+  "version": "1.4.0",
+  "description": "Automatically shuffle, permanently save, export, rank, and highlight memorable public Airtel, GP, Banglalink, and Robi SIM numbers.",
   "permissions": [
     "storage",
     "tabs"
   ],
   "host_permissions": [
     "https://www.bd.airtel.com/*",
-    "https://bd.airtel.com/*"
+    "https://bd.airtel.com/*",
+    "https://www.grameenphone.com/*",
+    "https://grameenphone.com/*",
+    "https://banglalink.net/*",
+    "https://www.banglalink.net/*",
+    "https://*.banglalink.net/*",
+    "https://robi.com.bd/*",
+    "https://www.robi.com.bd/*",
+    "https://*.robi.com.bd/*"
   ],
   "icons": {
     "16": "icons/icon-16.png",
@@ -18,7 +26,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Airtel Magic Number Finder",
+    "default_title": "SIM Magic Number Finder",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
@@ -32,7 +40,15 @@
     {
       "matches": [
         "https://www.bd.airtel.com/*",
-        "https://bd.airtel.com/*"
+        "https://bd.airtel.com/*",
+        "https://www.grameenphone.com/*",
+        "https://grameenphone.com/*",
+        "https://banglalink.net/*",
+        "https://www.banglalink.net/*",
+        "https://*.banglalink.net/*",
+        "https://robi.com.bd/*",
+        "https://www.robi.com.bd/*",
+        "https://*.robi.com.bd/*"
       ],
       "js": [
         "shared/pattern-engine.js",

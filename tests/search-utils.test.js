@@ -9,13 +9,33 @@ const airtelSpinPath =
 
 assert.equal(utils.isSpinPathData(airtelSpinPath), true);
 assert.equal(utils.isSpinPathData("M0 0L10 10"), false);
+assert.equal(utils.detectOperatorId("www.bd.airtel.com"), "airtel");
+assert.equal(utils.detectOperatorId("www.grameenphone.com"), "gp");
+assert.equal(utils.detectOperatorId("www.banglalink.net"), "banglalink");
+assert.equal(utils.detectOperatorId("mybl.banglalink.net"), "banglalink");
+assert.equal(utils.detectOperatorId("www.robi.com.bd"), "robi");
+assert.equal(utils.detectOperatorId("example.com"), "");
+assert.equal(
+  utils.isReloadControlLabel("  Load More Number  ", "banglalink"),
+  true
+);
+assert.equal(utils.isReloadControlLabel("Get new numbers", "gp"), true);
+assert.equal(utils.isReloadControlLabel("Buy now", "robi"), false);
 assert.equal(utils.numberSignature(["2", "1", "2"]), "1|2");
+assert.deepEqual(
+  utils.newlyAppearedNumbers(
+    ["01403000857", "01403000928"],
+    ["01403000857", "01403000928", "01403001054"]
+  ),
+  ["01403001054"]
+);
 
 const first = utils.mergeSavedMatches(
   [],
   [
     {
       number: "01677771234",
+      operatorId: "airtel",
       score: 55,
       reasons: ["Repeated 7777"],
       isMatch: true
@@ -32,12 +52,14 @@ const merged = utils.mergeSavedMatches(
   [
     {
       number: "01677771234",
+      operatorId: "airtel",
       score: 80,
       reasons: ["Ends with 1234"],
       isMatch: true
     },
     {
       number: "01678781234",
+      operatorId: "airtel",
       score: 40,
       reasons: ["Pair 7878"],
       isMatch: true
@@ -53,5 +75,38 @@ assert.equal(repeated.lastSeenShuffle, 5);
 assert.equal(repeated.timesSeen, 2);
 assert.deepEqual(repeated.seenShuffles, [2, 5]);
 assert.equal(repeated.score, 80);
+
+const operatorScoped = utils.mergeSavedMatches(
+  merged,
+  [
+    {
+      number: "01677771234",
+      operatorId: "gp",
+      score: 55,
+      reasons: ["Repeated 7777"],
+      isMatch: true
+    }
+  ],
+  6
+);
+assert.equal(operatorScoped.length, 3);
+
+const manual = utils.mergeSavedMatches(
+  [],
+  [
+    {
+      number: "01865431234",
+      operatorId: "robi",
+      score: 60,
+      reasons: ["Ends with 1234"],
+      isMatch: true
+    }
+  ],
+  0
+);
+assert.equal(manual[0].timesSeen, 1);
+assert.deepEqual(manual[0].seenShuffles, []);
+assert.equal(manual[0].firstSeenShuffle, undefined);
+assert.ok(Number.isFinite(manual[0].firstSavedAt));
 
 console.log("Search utility tests passed.");

@@ -18,14 +18,73 @@
     return SPIN_PATH_MARKERS.every((marker) => compact.includes(marker));
   }
 
+  function detectOperatorId(hostname = "") {
+    const normalized = String(hostname)
+      .trim()
+      .toLowerCase()
+      .replace(/^www\./, "");
+    if (normalized === "bd.airtel.com") return "airtel";
+    if (normalized === "grameenphone.com") return "gp";
+    if (
+      normalized === "banglalink.net" ||
+      normalized.endsWith(".banglalink.net")
+    ) {
+      return "banglalink";
+    }
+    if (normalized === "robi.com.bd" || normalized.endsWith(".robi.com.bd")) {
+      return "robi";
+    }
+    return "";
+  }
+
+  function normalizeControlText(value = "") {
+    return String(value)
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function isReloadControlLabel(value = "", operatorId = "") {
+    const text = normalizeControlText(value);
+    const commonLabels = [
+      "reload",
+      "refresh",
+      "load more",
+      "show more",
+      "try again",
+      "get new numbers",
+      "নতুন নম্বর",
+      "আরও নম্বর",
+      "রিফ্রেশ",
+      "রিলোড"
+    ];
+    const operatorLabels = {
+      banglalink: ["load more number", "load more numbers"],
+      gp: ["get new numbers"],
+      airtel: [],
+      robi: []
+    };
+    return [...(operatorLabels[operatorId] || []), ...commonLabels].some(
+      (label) => text === label || text.includes(label)
+    );
+  }
+
   function numberSignature(numbers = []) {
     return [...new Set(numbers)].sort().join("|");
   }
 
+  function newlyAppearedNumbers(previous = [], current = []) {
+    const previousSet = new Set(previous);
+    return [...new Set(current)].filter((number) => !previousSet.has(number));
+  }
+
   function mergeSavedMatches(saved = [], matches = [], shuffleNumber = 1) {
+    const normalizedShuffle = Number(shuffleNumber);
+    const hasShuffle = Number.isFinite(normalizedShuffle) && normalizedShuffle > 0;
+    const savedAt = Date.now();
     const byNumber = new Map(
       saved.map((item) => [
-        item.number,
+        `${item.operatorId || ""}:${item.number}`,
         {
           ...item,
           reasons: [...(item.reasons || [])],
@@ -35,23 +94,33 @@
     );
 
     for (const match of matches) {
-      const existing = byNumber.get(match.number);
+      const matchKey = `${match.operatorId || ""}:${match.number}`;
+      const existing = byNumber.get(matchKey);
       if (existing) {
         existing.score = Math.max(existing.score || 0, match.score || 0);
         existing.reasons = [...new Set([...(existing.reasons || []), ...(match.reasons || [])])];
-        existing.lastSeenShuffle = shuffleNumber;
         existing.timesSeen = Number(existing.timesSeen || 1) + 1;
-        existing.seenShuffles = [
-          ...new Set([...(existing.seenShuffles || []), shuffleNumber])
-        ];
+        existing.lastSavedAt = savedAt;
+        if (hasShuffle) {
+          existing.lastSeenShuffle = normalizedShuffle;
+          existing.seenShuffles = [
+            ...new Set([...(existing.seenShuffles || []), normalizedShuffle])
+          ];
+        }
       } else {
-        byNumber.set(match.number, {
+        const storedMatch = {
           ...match,
-          firstSeenShuffle: shuffleNumber,
-          lastSeenShuffle: shuffleNumber,
           timesSeen: 1,
-          seenShuffles: [shuffleNumber]
-        });
+          firstSavedAt: savedAt,
+          lastSavedAt: savedAt,
+          seenShuffles: []
+        };
+        if (hasShuffle) {
+          storedMatch.firstSeenShuffle = normalizedShuffle;
+          storedMatch.lastSeenShuffle = normalizedShuffle;
+          storedMatch.seenShuffles = [normalizedShuffle];
+        }
+        byNumber.set(matchKey, storedMatch);
       }
     }
 
@@ -65,7 +134,11 @@
 
   return {
     isSpinPathData,
+    detectOperatorId,
+    normalizeControlText,
+    isReloadControlLabel,
     numberSignature,
+    newlyAppearedNumbers,
     mergeSavedMatches
   };
 });

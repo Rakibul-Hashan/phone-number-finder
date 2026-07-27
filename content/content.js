@@ -1,4 +1,4 @@
-(function initializeAirtelFinder() {
+(function initializeSimFinder() {
   const engine = globalThis.AirtelPatternEngine;
   const searchUtils = globalThis.AirtelSearchUtils;
   if (!engine || !searchUtils) return;
@@ -20,6 +20,42 @@
   let autoTimer = null;
   let scanInProgress = false;
   let cycleInProgress = false;
+
+  const OPERATORS = {
+    airtel: {
+      id: "airtel",
+      name: "Airtel Bangladesh",
+      shortName: "Airtel"
+    },
+    gp: {
+      id: "gp",
+      name: "Grameenphone",
+      shortName: "GP"
+    },
+    banglalink: {
+      id: "banglalink",
+      name: "Banglalink",
+      shortName: "Banglalink"
+    },
+    robi: {
+      id: "robi",
+      name: "Robi",
+      shortName: "Robi"
+    }
+  };
+
+  function getOperator() {
+    return OPERATORS[searchUtils.detectOperatorId(location.hostname)] || null;
+  }
+
+  function normalizeSavedLists(lists = {}) {
+    return Object.fromEntries(
+      Object.keys(OPERATORS).map((operatorId) => [
+        operatorId,
+        Array.isArray(lists?.[operatorId]) ? lists[operatorId] : []
+      ])
+    );
+  }
 
   function isVisible(element) {
     if (!(element instanceof HTMLElement)) return false;
@@ -152,7 +188,14 @@
         }
       }
 
-      const results = engine.rankNumbers([...elementMap.keys()], settings);
+      const operator = getOperator();
+      const results = engine
+        .rankNumbers([...elementMap.keys()], settings)
+        .map((result) => ({
+          ...result,
+          operatorId: operator?.id || "",
+          operatorName: operator?.name || ""
+        }));
       applyHighlights(results, elementMap);
 
       const payload = {
@@ -163,13 +206,34 @@
       };
 
       if (options.persist !== false) {
-        const { searchState = {} } = await chrome.storage.local.get("searchState");
+        const {
+          searchState = {},
+          savedLists: storedLists
+        } = await chrome.storage.local.get(["searchState", "savedLists"]);
+        const savedLists = normalizeSavedLists(storedLists);
+        const operatorId = operator?.id || "";
+        const magicMatches = results.filter((result) => result.isMatch);
+        if (operatorId) {
+          savedLists[operatorId] = searchUtils.mergeSavedMatches(
+            savedLists[operatorId],
+            magicMatches,
+            0
+          );
+        }
         await chrome.storage.local.set({
+          savedLists,
           searchState: {
             ...searchState,
             lastResults: payload.results,
             lastScannedTotal: payload.total,
-            lastScannedAt: payload.scannedAt
+            lastScannedAt: payload.scannedAt,
+            activeOperator: operatorId || searchState.activeOperator || "",
+            savedMatches: operatorId
+              ? savedLists[operatorId]
+              : searchState.savedMatches || [],
+            lastMessage: magicMatches.length
+              ? `Saved ${magicMatches.length} matching number${magicMatches.length === 1 ? "" : "s"} from the visible list.`
+              : `Scanned ${payload.total} visible number${payload.total === 1 ? "" : "s"}; no match found.`
           }
         });
       }
@@ -203,24 +267,14 @@
     ].some((phrase) => text.includes(phrase));
   }
 
-  function findReloadButton() {
-    const labels = [
-      "reload",
-      "refresh",
-      "load more",
-      "show more",
-      "try again",
-      "নতুন নম্বর",
-      "রিফ্রেশ",
-      "রিলোড"
-    ];
+  function findExactSpinButton(root = document) {
     const buttons = [
-      ...document.querySelectorAll(
+      ...root.querySelectorAll(
         "button, [role='button'], input[type='button'], input[type='submit']"
       )
     ];
 
-    const exactSpinButton = buttons.find((button) => {
+    return buttons.find((button) => {
       if (!isVisible(button) || button.disabled) return false;
       const svg = button.querySelector("svg[viewBox='0 0 32 32']");
       if (!svg) return false;
@@ -228,21 +282,184 @@
         searchUtils.isSpinPathData(path.getAttribute("d"))
       );
     });
-    if (exactSpinButton) return exactSpinButton;
+  }
 
-    return buttons.find((button) => {
-      if (!isVisible(button) || button.disabled) return false;
-      const text = (
-        button.innerText ||
-        button.value ||
-        button.getAttribute("aria-label") ||
-        button.title ||
-        ""
+  function findTextReloadButton(operatorId, root = document) {
+    const controls = [
+      ...root.querySelectorAll(
+        "button, [role='button'], a, input[type='button'], input[type='submit']"
       )
+    ];
+    return controls.find((control) => {
+      if (!isVisible(control) || control.disabled) return false;
+      const text =
+        control.innerText ||
+        control.value ||
+        control.getAttribute("aria-label") ||
+        control.title ||
+        "";
+      return searchUtils.isReloadControlLabel(text, operatorId);
+    });
+  }
+
+  function findAirtelReloadButton() {
+    const exactSpinButton = findExactSpinButton();
+    if (exactSpinButton) return exactSpinButton;
+    return findTextReloadButton("airtel");
+  }
+
+  function findGpReloadButton() {
+    const textNodes = [
+      ...document.querySelectorAll("p, span, button, [role='button'], div")
+    ];
+    const label = textNodes.find((element) => {
+      if (!isVisible(element)) return false;
+      const ownText = (element.innerText || element.textContent || "")
         .trim()
         .toLowerCase();
-      return labels.some((label) => text === label || text.includes(label));
+      if (ownText !== "get new numbers") return false;
+      return ![...element.children].some(
+        (child) =>
+          (child.innerText || child.textContent || "").trim().toLowerCase() ===
+          "get new numbers"
+      );
     });
+    if (!label) return null;
+
+    let candidate = label;
+    for (let depth = 0; depth < 4 && candidate; depth += 1) {
+      const hasRotateArtwork =
+        candidate.matches(".rotate-button") ||
+        Boolean(candidate.querySelector(".rotate-button, svg[viewBox='0 0 20 23']"));
+      const clickable =
+        candidate.matches("button, [role='button']") ||
+        getComputedStyle(candidate).cursor === "pointer";
+      if (hasRotateArtwork && clickable && isVisible(candidate)) return candidate;
+      candidate = candidate.parentElement;
+    }
+    return label.parentElement;
+  }
+
+  function findBanglalinkReloadButton() {
+    const controls = [
+      ...document.querySelectorAll(
+        "button, [role='button'], a, input[type='button'], input[type='submit']"
+      )
+    ].filter((control) => isVisible(control) && !control.disabled);
+    const exactLoadMore = controls.find((control) => {
+      const text = searchUtils.normalizeControlText(
+        control.innerText ||
+          control.value ||
+          control.getAttribute("aria-label") ||
+          control.title ||
+          ""
+      );
+      return text === "load more number" || text === "load more numbers";
+    });
+    return exactLoadMore || findTextReloadButton("banglalink");
+  }
+
+  function findSmallestTextElement(expectedTexts) {
+    const normalizedExpected = expectedTexts.map((text) =>
+      searchUtils.normalizeControlText(text)
+    );
+    return [...document.querySelectorAll("h1, h2, h3, h4, p, span, div")].find(
+      (element) => {
+        if (!isVisible(element)) return false;
+        const ownText = searchUtils.normalizeControlText(
+          element.innerText || element.textContent || ""
+        );
+        if (!normalizedExpected.includes(ownText)) return false;
+        return ![...element.children].some((child) =>
+          normalizedExpected.includes(
+            searchUtils.normalizeControlText(
+              child.innerText || child.textContent || ""
+            )
+          )
+        );
+      }
+    );
+  }
+
+  function findRobiReloadButton() {
+    const exactSpinButton = findExactSpinButton();
+    if (exactSpinButton) return exactSpinButton;
+
+    const sectionLabel = findSmallestTextElement([
+      "Or, pick one from these",
+      "Or, pick one from these:",
+      "অথবা, এগুলো থেকে একটি বেছে নিন"
+    ]);
+    if (!sectionLabel) return null;
+
+    let section = sectionLabel.parentElement;
+    for (let depth = 0; depth < 6 && section; depth += 1) {
+      const phoneCount = extractPhoneNumbers(section.innerText || "").length;
+      const iconButtons = [
+        ...section.querySelectorAll("button, [role='button']")
+      ].filter(
+        (button) =>
+          isVisible(button) &&
+          !button.disabled &&
+          Boolean(button.querySelector("svg"))
+      );
+      if (phoneCount >= 2 && iconButtons.length) break;
+      section = section.parentElement;
+    }
+    if (!section || section === document.body) return null;
+
+    const labelRect = sectionLabel.getBoundingClientRect();
+    const candidates = [
+      ...section.querySelectorAll("button, [role='button']")
+    ].filter(
+      (button) =>
+        isVisible(button) &&
+        !button.disabled &&
+        Boolean(button.querySelector("svg")) &&
+        !extractPhoneNumbers(button.innerText || "").length
+    );
+
+    return (
+      candidates
+        .map((button) => {
+          const rect = button.getBoundingClientRect();
+          const horizontalDistance = Math.abs(
+            rect.left + rect.width / 2 - (labelRect.left + labelRect.width)
+          );
+          const verticalDistance = Math.abs(
+            rect.top + rect.height / 2 - (labelRect.top + labelRect.height / 2)
+          );
+          const text = searchUtils.normalizeControlText(
+            button.innerText ||
+              button.getAttribute("aria-label") ||
+              button.title ||
+              ""
+          );
+          const iconOnly = text.length === 0;
+          const score =
+            (iconOnly ? 80 : 0) +
+            (rect.left >= labelRect.left ? 30 : 0) -
+            horizontalDistance -
+            verticalDistance * 4;
+          return { button, score };
+        })
+        .sort((a, b) => b.score - a.score)[0]?.button || null
+    );
+  }
+
+  function findReloadButton() {
+    switch (getOperator()?.id) {
+      case "airtel":
+        return findAirtelReloadButton();
+      case "gp":
+        return findGpReloadButton();
+      case "banglalink":
+        return findBanglalinkReloadButton();
+      case "robi":
+        return findRobiReloadButton();
+      default:
+        return null;
+    }
   }
 
   function waitForNumberRefresh(previousNumbers, timeoutMs) {
@@ -313,15 +530,17 @@
     if (cycleInProgress) return;
     cycleInProgress = true;
     try {
-      const [{ searchState = {} }, settings] = await Promise.all([
-        chrome.storage.local.get("searchState"),
+      const [{ searchState = {}, savedLists: storedLists }, settings] = await Promise.all([
+        chrome.storage.local.get(["searchState", "savedLists"]),
         getSettings()
       ]);
       if (!searchState.active) return;
+      const operator = getOperator();
+      if (!operator || searchState.activeOperator !== operator.id) return;
 
       if (hasBlockingPageMessage()) {
         await stopAutoSearch(
-          "Airtel may be rate-limiting the page or asking for verification. Please check it manually.",
+          `${operator.shortName} may be rate-limiting the page or asking for verification. Please check it manually.`,
           "warning"
         );
         return;
@@ -357,16 +576,33 @@
         reloadButton.click();
         const refresh = await waitForNumberRefresh(previousNumbers, intervalMs);
 
-        const latest = await chrome.storage.local.get("searchState");
+        const latest = await chrome.storage.local.get([
+          "searchState",
+          "savedLists"
+        ]);
         if (!latest.searchState?.active) return;
 
         const scan = await scanPage({ settings, persist: false });
-        const magicMatches = scan.results.filter((result) => result.isMatch);
+        const newlyAppeared = new Set(
+          searchUtils.newlyAppearedNumbers(
+            previousNumbers,
+            refresh.numbers || []
+          )
+        );
+        const magicMatches = scan.results.filter(
+          (result) =>
+            result.isMatch &&
+            (operator.id !== "banglalink" ||
+              !refresh.changed ||
+              newlyAppeared.has(result.number))
+        );
+        const savedLists = normalizeSavedLists(latest.savedLists);
         const savedMatches = searchUtils.mergeSavedMatches(
-          latest.searchState.savedMatches || [],
+          savedLists[operator.id],
           magicMatches,
           shuffleNumber
         );
+        savedLists[operator.id] = savedMatches;
         const isComplete = shuffleNumber >= targetShuffles;
         const changeNote = refresh.changed
           ? ""
@@ -376,6 +612,7 @@
           : `Shuffle ${shuffleNumber}/${targetShuffles}: saved ${savedMatches.length} unique magic number${savedMatches.length === 1 ? "" : "s"}${changeNote}`;
 
         await chrome.storage.local.set({
+          savedLists,
           searchState: {
             ...latest.searchState,
             active: !isComplete,
@@ -409,7 +646,7 @@
               ...searchState,
               lastFallbackReloadAt: Date.now(),
               lastMessage:
-                "Spin button not found. Reloading the Airtel page once as a fallback…"
+                `Shuffle control not found. Reloading the ${operator.shortName} page once as a fallback…`
             }
           });
           setTimeout(() => location.reload(), 600);
@@ -418,7 +655,7 @@
       }
 
       await stopAutoSearch(
-        "I could not find Airtel’s spin button. Open the number-selection step, then start again.",
+        `I could not find ${operator.shortName}’s shuffle control. Open the number-selection step, then start again.`,
         "warning"
       );
     } finally {
@@ -453,8 +690,14 @@
 
   async function startAutoSearch() {
     if (autoTimer) clearTimeout(autoTimer);
-    const { searchState = {} } = await chrome.storage.local.get("searchState");
+    const {
+      searchState = {},
+      savedLists: storedLists
+    } = await chrome.storage.local.get(["searchState", "savedLists"]);
     const settings = await getSettings();
+    const operator = getOperator();
+    if (!operator) return;
+    const savedLists = normalizeSavedLists(storedLists);
     const targetShuffles = Math.min(
       1000,
       Math.max(1, Number(settings.shuffleCount || 20))
@@ -463,10 +706,11 @@
       searchState: {
         ...searchState,
         active: true,
+        activeOperator: operator.id,
         attempts: 0,
         completedShuffles: 0,
         targetShuffles,
-        savedMatches: [],
+        savedMatches: savedLists[operator.id],
         foundNumber: "",
         lastFallbackReloadAt: 0,
         lastMessage: `Starting a batch of ${targetShuffles} shuffles…`,
@@ -476,7 +720,7 @@
     chrome.runtime.sendMessage({ type: "AMNF_SEARCH_STARTED" }).catch(() => {});
     showToast(
       "Automatic shuffling started",
-      `The extension will click Airtel’s spin button ${targetShuffles} time${targetShuffles === 1 ? "" : "s"} and save every matching number.`
+      `The extension will click ${operator.shortName}’s shuffle control ${targetShuffles} time${targetShuffles === 1 ? "" : "s"} and save every matching number.`
     );
     autoSearchStep();
   }
@@ -504,7 +748,7 @@
   });
 
   chrome.storage.local.get("searchState").then(({ searchState }) => {
-    if (searchState?.active) {
+    if (searchState?.active && searchState.activeOperator === getOperator()?.id) {
       autoTimer = setTimeout(autoSearchStep, 1800);
     }
   });

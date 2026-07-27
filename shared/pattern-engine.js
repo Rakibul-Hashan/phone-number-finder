@@ -89,6 +89,11 @@
 
   function scoreNumber(rawNumber, settings = {}) {
     const digits = normalizePhone(rawNumber);
+    // 01X is a shared operator prefix, so automatic rules rank only the
+    // subscriber portion. Custom patterns can still match the full number.
+    const subscriberDigits = /^01[3-9]\d{8}$/.test(digits)
+      ? digits.slice(3)
+      : digits;
     const enabled = {
       repeated: settings.repeated !== false,
       sequences: settings.sequences !== false,
@@ -105,7 +110,7 @@
     let score = 0;
 
     if (enabled.repeated) {
-      const runs = findRepeatedRuns(digits);
+      const runs = findRepeatedRuns(subscriberDigits);
       for (const run of runs) {
         score += 55 + Math.max(0, run.length - 4) * 15;
         reasons.push(`Repeated ${run}`);
@@ -113,7 +118,7 @@
     }
 
     if (enabled.sequences) {
-      const sequences = findSequences(digits);
+      const sequences = findSequences(subscriberDigits);
       for (const sequence of sequences) {
         score += 45 + Math.max(0, sequence.length - 4) * 12;
         reasons.push(`Sequence ${sequence}`);
@@ -121,7 +126,7 @@
     }
 
     if (enabled.pairs) {
-      const pairs = findAlternatingPairs(digits);
+      const pairs = findAlternatingPairs(subscriberDigits);
       for (const pair of pairs) {
         score += 40 + Math.max(0, pair.length - 4) * 10;
         reasons.push(`Pair ${pair}`);

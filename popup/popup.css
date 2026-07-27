@@ -141,6 +141,17 @@ h2 {
   gap: 7px;
 }
 
+.empty-results {
+  margin: 12px 0 2px;
+  padding: 12px;
+  border: 1px dashed #d9d2df;
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .text-button {
   border: 0;
   background: none;
@@ -456,6 +467,77 @@ h2 {
   color: var(--green);
   font-size: 11px;
   font-weight: 900;
+}
+
+.export-panel {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 10px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.export-panel strong,
+.export-panel small {
+  display: block;
+}
+
+.export-panel strong {
+  font-size: 12px;
+}
+
+.export-panel small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.export-scope select {
+  min-width: 142px;
+  height: 35px;
+  padding: 0 30px 0 9px;
+  border: 1px solid #dcd6e1;
+  border-radius: 9px;
+  outline: none;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.export-scope select:focus {
+  border-color: var(--purple);
+  box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.12);
+}
+
+.export-actions {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.button.export-button {
+  min-height: 36px;
+  border: 1px solid #d9d2df;
+  background: #fff;
+  color: var(--purple);
+}
+
+.sr-only {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
 }
 
 footer {

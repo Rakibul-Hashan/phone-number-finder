@@ -9,6 +9,9 @@ const DEFAULT_SETTINGS = {
   fallbackPageReload: false
 };
 
+const exportUtils = globalThis.SimFinderExportUtils;
+const EMPTY_LISTS = exportUtils.createEmptyLists();
+
 const ids = [
   "repeated",
   "sequences",
@@ -33,6 +36,13 @@ const resultsSection = document.getElementById("resultsSection");
 const resultsList = document.getElementById("results");
 const resultCount = document.getElementById("resultCount");
 const clearResultsButton = document.getElementById("clearResultsButton");
+const operatorNameElement = document.getElementById("operatorName");
+const emptyResultsElement = document.getElementById("emptyResults");
+const exportScope = document.getElementById("exportScope");
+const exportTextButton = document.getElementById("exportTextButton");
+const exportCsvButton = document.getElementById("exportCsvButton");
+let activeOperator = null;
+let savedLists = EMPTY_LISTS;
 
 function readForm() {
   return {
@@ -70,29 +80,47 @@ async function saveSettings() {
   return settings;
 }
 
-function isAirtelUrl(url = "") {
+function getOperatorFromUrl(url = "") {
   try {
-    const hostname = new URL(url).hostname;
-    return hostname === "bd.airtel.com" || hostname === "www.bd.airtel.com";
+    const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    if (hostname === "bd.airtel.com") {
+      return { id: "airtel", name: "Airtel Bangladesh", shortName: "Airtel" };
+    }
+    if (hostname === "grameenphone.com") {
+      return { id: "gp", name: "Grameenphone", shortName: "GP" };
+    }
+    if (
+      hostname === "banglalink.net" ||
+      hostname.endsWith(".banglalink.net")
+    ) {
+      return { id: "banglalink", name: "Banglalink", shortName: "Banglalink" };
+    }
+    if (hostname === "robi.com.bd" || hostname.endsWith(".robi.com.bd")) {
+      return { id: "robi", name: "Robi", shortName: "Robi" };
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function getActiveAirtelTab() {
+async function getActiveSupportedTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !isAirtelUrl(tab.url)) {
-    throw new Error("Open www.bd.airtel.com and go to the number-selection step.");
+  const operator = getOperatorFromUrl(tab?.url);
+  if (!tab?.id || !operator) {
+    throw new Error(
+      "Open Airtel, GP, Banglalink, or Robi and go to the SIM number-selection step."
+    );
   }
-  return tab;
+  return { tab, operator };
 }
 
-async function sendToAirtelTab(message) {
-  const tab = await getActiveAirtelTab();
+async function sendToOperatorTab(message) {
+  const { tab, operator } = await getActiveSupportedTab();
   try {
     return await chrome.tabs.sendMessage(tab.id, message);
   } catch {
-    throw new Error("Reload the Airtel tab once, then try again.");
+    throw new Error(`Reload the ${operator.shortName} tab once, then try again.`);
   }
 }
 
@@ -103,9 +131,19 @@ function setMessage(message, tone = "default") {
 }
 
 function setActiveState(state = {}) {
-  const active = Boolean(state.active);
-  const completed = Number(state.completedShuffles || 0);
-  const target = Number(state.targetShuffles || 0);
+  const belongsToCurrentOperator =
+    !state.activeOperator ||
+    !activeOperator ||
+    state.activeOperator === activeOperator.id;
+  const active = Boolean(
+    state.active && belongsToCurrentOperator
+  );
+  const completed = belongsToCurrentOperator
+    ? Number(state.completedShuffles || 0)
+    : 0;
+  const target = belongsToCurrentOperator
+    ? Number(state.targetShuffles || 0)
+    : 0;
   if (!active && target > 0 && completed >= target) {
     statusPill.textContent = "Complete";
     statusPill.dataset.state = "found";
@@ -123,16 +161,25 @@ function setActiveState(state = {}) {
   autoButton.dataset.active = String(active);
 }
 
-function formatPhone(number) {
-  return number.length === 11
-    ? `${number.slice(0, 5)}-${number.slice(5, 8)}-${number.slice(8)}`
-    : number;
+function getResultsForView() {
+  return exportUtils.getScopedResults(
+    savedLists,
+    activeOperator ? "current" : "all",
+    activeOperator?.id || ""
+  );
 }
 
-function renderResults(results = [], total = results.length) {
-  const matches = results.filter((result) => result.isMatch);
+function renderResults(results = []) {
+  const matches = results.filter(
+    (result) =>
+      result.isMatch &&
+      (!activeOperator ||
+        !result.operatorId ||
+        result.operatorId === activeOperator.id)
+  );
   resultsList.replaceChildren();
-  resultsSection.hidden = matches.length === 0;
+  resultsSection.hidden = false;
+  emptyResultsElement.hidden = matches.length > 0;
   resultCount.textContent = String(matches.length);
 
   matches.forEach((result, index) => {
@@ -140,7 +187,7 @@ function renderResults(results = [], total = results.length) {
     const button = document.createElement("button");
     button.className = "result";
     button.type = "button";
-    button.title = "Try to show this number on the current Airtel list";
+    button.title = "Try to show this number on the current operator list";
     button.innerHTML = `
       <span class="result-rank">${index + 1}</span>
       <span>
@@ -149,7 +196,8 @@ function renderResults(results = [], total = results.length) {
       </span>
       <span class="result-score">${result.score} pts</span>
     `;
-    button.querySelector(".result-number").textContent = formatPhone(result.number);
+    button.querySelector(".result-number").textContent =
+      exportUtils.formatPhone(result.number);
     const seenShuffles = result.seenShuffles || [];
     const shuffleLabel = seenShuffles.length > 1
       ? `Shuffles ${seenShuffles.join(", ")} · Seen ${result.timesSeen}×`
@@ -161,7 +209,7 @@ function renderResults(results = [], total = results.length) {
       "Memorable pattern";
     button.addEventListener("click", async () => {
       try {
-        const response = await sendToAirtelTab({
+        const response = await sendToOperatorTab({
           type: "AMNF_SCROLL_TO_NUMBER",
           number: result.number
         });
@@ -179,24 +227,79 @@ function renderResults(results = [], total = results.length) {
     resultsList.appendChild(item);
   });
 
-  if (total > 0 && matches.length === 0) {
-    setMessage(`Scanned ${total} visible number${total === 1 ? "" : "s"}; no match yet.`);
+}
+
+function downloadExport(format) {
+  const scope = exportScope.value;
+  if (scope === "current" && !activeOperator) {
+    throw new Error("Open a supported operator page or choose All operators.");
   }
+  const results = exportUtils.getScopedResults(
+    savedLists,
+    scope,
+    activeOperator?.id || ""
+  );
+  if (!results.length) {
+    throw new Error(
+      scope === "current"
+        ? `No saved ${activeOperator.shortName} numbers to export.`
+        : "There are no saved numbers to export yet."
+    );
+  }
+
+  const isCsv = format === "csv";
+  const content = isCsv
+    ? `\uFEFF${exportUtils.toCsv(results)}`
+    : exportUtils.toText(results);
+  const blob = new Blob([content], {
+    type: isCsv ? "text/csv;charset=utf-8" : "text/plain;charset=utf-8"
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = exportUtils.exportFilename(
+    scope,
+    activeOperator?.id || "",
+    format
+  );
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setMessage(
+    `Exported ${results.length} saved number${results.length === 1 ? "" : "s"} as ${format.toUpperCase()}.`,
+    "success"
+  );
 }
 
 async function restoreState() {
-  const [{ settings }, { searchState }] = await Promise.all([
+  const [{ settings }, { searchState, savedLists: storedLists }] = await Promise.all([
     chrome.storage.sync.get("settings"),
-    chrome.storage.local.get("searchState")
+    chrome.storage.local.get(["searchState", "savedLists"])
   ]);
+  try {
+    const { operator } = await getActiveSupportedTab();
+    activeOperator = operator;
+    operatorNameElement.textContent = operator.name;
+  } catch {
+    activeOperator = null;
+    operatorNameElement.textContent = "Airtel · GP · Banglalink · Robi";
+  }
+  savedLists = exportUtils.normalizeLists(storedLists);
   populateForm({ ...DEFAULT_SETTINGS, ...(settings || {}) });
   const state = searchState || {};
+  const stateMatchesCurrentOperator =
+    !state.activeOperator ||
+    !activeOperator ||
+    state.activeOperator === activeOperator.id;
   setActiveState(state);
-  setMessage(state.lastMessage || "Open Airtel’s number-selection page to begin.");
-  const displayedResults = state.savedMatches?.length
-    ? state.savedMatches
-    : state.lastResults || [];
-  renderResults(displayedResults, displayedResults.length);
+  setMessage(
+    stateMatchesCurrentOperator
+      ? state.lastMessage ||
+          "Open a supported operator’s number-selection page to begin."
+      : `Ready for ${activeOperator.name}.`
+  );
+  renderResults(getResultsForView());
 }
 
 for (const input of Object.values(elements)) {
@@ -216,31 +319,45 @@ resetButton.addEventListener("click", async () => {
 });
 
 clearResultsButton.addEventListener("click", async () => {
-  const { searchState = {} } = await chrome.storage.local.get("searchState");
+  if (!activeOperator) {
+    setMessage("Open the operator whose saved list you want to clear.", "error");
+    return;
+  }
+  const { searchState = {}, savedLists: storedLists } =
+    await chrome.storage.local.get(["searchState", "savedLists"]);
   if (searchState.active) {
     setMessage("Stop automatic shuffling before clearing saved results.", "error");
     return;
   }
+  const nextLists = exportUtils.normalizeLists(storedLists);
+  nextLists[activeOperator.id] = [];
+  const clearsActiveSearch = searchState.activeOperator === activeOperator.id;
   await chrome.storage.local.set({
+    savedLists: nextLists,
     searchState: {
       ...searchState,
-      savedMatches: [],
-      lastResults: [],
-      lastScannedTotal: 0,
-      completedShuffles: 0,
-      targetShuffles: 0,
-      lastMessage: "Saved results cleared."
+      savedMatches: clearsActiveSearch ? [] : searchState.savedMatches || [],
+      lastResults: clearsActiveSearch ? [] : searchState.lastResults || [],
+      lastScannedTotal: clearsActiveSearch ? 0 : searchState.lastScannedTotal || 0,
+      completedShuffles: clearsActiveSearch
+        ? 0
+        : searchState.completedShuffles || 0,
+      targetShuffles: clearsActiveSearch ? 0 : searchState.targetShuffles || 0,
+      lastMessage: `${activeOperator.shortName} saved list cleared.`
     }
   });
+  setMessage(`${activeOperator.shortName} saved list cleared.`);
 });
 
 scanButton.addEventListener("click", async () => {
   scanButton.disabled = true;
-  setMessage("Scanning visible Airtel numbers…");
+  setMessage("Scanning visible SIM numbers…");
   try {
     await saveSettings();
-    const result = await sendToAirtelTab({ type: "AMNF_SCAN" });
-    renderResults(result.results, result.total);
+    const result = await sendToOperatorTab({ type: "AMNF_SCAN" });
+    const stored = await chrome.storage.local.get("savedLists");
+    savedLists = exportUtils.normalizeLists(stored.savedLists);
+    renderResults(getResultsForView());
     const matchCount = result.matches || 0;
     setMessage(
       matchCount
@@ -259,7 +376,7 @@ autoButton.addEventListener("click", async () => {
   autoButton.disabled = true;
   try {
     if (autoButton.dataset.active === "true") {
-      await sendToAirtelTab({ type: "AMNF_STOP_AUTO" });
+      await sendToOperatorTab({ type: "AMNF_STOP_AUTO" });
       setActiveState({});
       setMessage("Automatic shuffling stopped.");
     } else {
@@ -272,14 +389,17 @@ autoButton.addEventListener("click", async () => {
       if (!hasRule) {
         throw new Error("Choose at least one pattern rule first.");
       }
-      await sendToAirtelTab({ type: "AMNF_START_AUTO" });
+      const { operator } = await getActiveSupportedTab();
+      activeOperator = operator;
+      operatorNameElement.textContent = operator.name;
+      await sendToOperatorTab({ type: "AMNF_START_AUTO" });
       setActiveState({
         active: true,
         completedShuffles: 0,
         targetShuffles: settings.shuffleCount
       });
       setMessage(
-        `Running ${settings.shuffleCount} shuffles. You can close this popup, but keep the Airtel tab open.`
+        `Running ${settings.shuffleCount} shuffles. You can close this popup, but keep the ${operator.shortName} tab open.`
       );
     }
   } catch (error) {
@@ -289,15 +409,33 @@ autoButton.addEventListener("click", async () => {
   }
 });
 
+exportTextButton.addEventListener("click", () => {
+  try {
+    downloadExport("txt");
+  } catch (error) {
+    setMessage(error.message, "error");
+  }
+});
+
+exportCsvButton.addEventListener("click", () => {
+  try {
+    downloadExport("csv");
+  } catch (error) {
+    setMessage(error.message, "error");
+  }
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.searchState) return;
-  const state = changes.searchState.newValue || {};
-  setActiveState(state);
-  setMessage(state.lastMessage || "Ready");
-  const displayedResults = state.savedMatches?.length
-    ? state.savedMatches
-    : state.lastResults || [];
-  renderResults(displayedResults, displayedResults.length);
+  if (area !== "local") return;
+  if (changes.savedLists) {
+    savedLists = exportUtils.normalizeLists(changes.savedLists.newValue);
+    renderResults(getResultsForView());
+  }
+  if (changes.searchState) {
+    const state = changes.searchState.newValue || {};
+    setActiveState(state);
+    setMessage(state.lastMessage || "Ready");
+  }
 });
 
 restoreState();

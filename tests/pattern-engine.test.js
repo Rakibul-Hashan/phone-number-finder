@@ -11,6 +11,8 @@ const defaults = {
 
 assert.equal(engine.normalizePhone("+880 1677-771234"), "01677771234");
 assert.equal(engine.normalizePhone("০১৬৭৭৭৭১২৩৪"), "01677771234");
+assert.equal(engine.normalizePhone("8801866749826"), "01866749826");
+assert.equal(engine.normalizePhone("01403000857"), "01403000857");
 
 const repeated = engine.scoreNumber("01677771234", defaults);
 assert.equal(repeated.isMatch, true);
@@ -25,6 +27,10 @@ assert.ok(descending.reasons.some((reason) => reason.includes("Sequence 43210"))
 
 const paired = engine.scoreNumber("01612787800", defaults);
 assert.ok(paired.reasons.includes("Pair 7878"));
+
+const fixedPrefixOnly = engine.scoreNumber("01616987543", defaults);
+assert.equal(fixedPrefixOnly.score, 0);
+assert.equal(fixedPrefixOnly.isMatch, false);
 
 const preferred = engine.scoreNumber("01611110786", {
   ...defaults,
