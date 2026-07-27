@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Airtel Magic Number Finder</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header class="hero">
+        <div class="brand-mark" aria-hidden="true">✦</div>
+        <div>
+          <p class="eyebrow">Airtel Bangladesh</p>
+          <h1>Magic Number Finder</h1>
+        </div>
+        <span id="statusPill" class="status-pill" data-state="ready">Ready</span>
+      </header>
+
+      <section class="panel" aria-labelledby="patternsTitle">
+        <div class="section-heading">
+          <div>
+            <p class="step">01 · MATCH RULES</p>
+            <h2 id="patternsTitle">What feels memorable?</h2>
+          </div>
+          <button id="resetButton" class="text-button" type="button">Reset</button>
+        </div>
+
+        <div class="pattern-grid">
+          <label class="check-card">
+            <input id="repeated" type="checkbox" />
+            <span class="check-ui" aria-hidden="true"></span>
+            <span>
+              <strong>Repeated digits</strong>
+              <small>7777 · 8888</small>
+            </span>
+          </label>
+          <label class="check-card">
+            <input id="sequences" type="checkbox" />
+            <span class="check-ui" aria-hidden="true"></span>
+            <span>
+              <strong>Sequences</strong>
+              <small>1234 · 4321</small>
+            </span>
+          </label>
+          <label class="check-card">
+            <input id="pairs" type="checkbox" />
+            <span class="check-ui" aria-hidden="true"></span>
+            <span>
+              <strong>Alternating pairs</strong>
+              <small>1212 · 7878</small>
+            </span>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Preferred digits or patterns</span>
+          <input
+            id="preferred"
+            type="text"
+            inputmode="numeric"
+            placeholder="786, 420, 9999"
+          />
+          <small>Separate patterns with commas. Matching at the end ranks higher.</small>
+        </label>
+
+        <label class="field">
+          <span>Digits to avoid <em>optional</em></span>
+          <input
+            id="avoided"
+            type="text"
+            inputmode="numeric"
+            placeholder="13, 666"
+          />
+        </label>
+      </section>
+
+      <section class="panel" aria-labelledby="autoTitle">
+        <p class="step">02 · SEARCH MODE</p>
+        <h2 id="autoTitle">Manual or automatic</h2>
+
+        <div class="settings-row">
+          <label class="field compact">
+            <span>Refresh delay</span>
+            <div class="input-suffix">
+              <input id="intervalSeconds" type="number" min="3" max="60" />
+              <span>sec</span>
+            </div>
+          </label>
+          <label class="field compact">
+            <span>Number of shuffles</span>
+            <input id="shuffleCount" type="number" min="1" max="1000" />
+          </label>
+        </div>
+
+        <label class="toggle-row">
+          <span>
+            <strong>Full-page reload fallback</strong>
+            <small>Use only if Airtel’s Reload button cannot be found.</small>
+          </span>
+          <input id="fallbackPageReload" type="checkbox" role="switch" />
+          <span class="toggle" aria-hidden="true"></span>
+        </label>
+
+        <div class="actions">
+          <button id="scanButton" class="button secondary" type="button">
+            <span aria-hidden="true">⌕</span>
+            Scan visible numbers
+          </button>
+          <button id="autoButton" class="button primary" type="button">
+            <span aria-hidden="true">↻</span>
+            Start automatic shuffling
+          </button>
+        </div>
+        <p id="message" class="message" role="status">
+          Open Airtel’s number-selection page to begin.
+        </p>
+      </section>
+
+      <section id="resultsSection" class="panel results-panel" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="step">03 · RESULTS</p>
+            <h2>Saved magic numbers</h2>
+          </div>
+          <div class="result-tools">
+            <button id="clearResultsButton" class="text-button" type="button">Clear</button>
+            <span id="resultCount" class="count">0</span>
+          </div>
+        </div>
+        <ol id="results" class="results"></ol>
+      </section>
+
+      <footer>
+        Finds public choices only. You still select and purchase the SIM yourself.
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
